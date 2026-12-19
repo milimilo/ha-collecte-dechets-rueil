@@ -54,7 +54,7 @@ class ProchaineCollecteSensor(
             name=DEVICE_NAME,
             manufacturer=MANUFACTURER,
             model="Collecte des déchets",
-            configuration_url="https://opendata.hauts-de-seine.fr/",
+            configuration_url="https://www.villederueil.fr/",
         )
 
     @property
@@ -86,6 +86,8 @@ class ProchaineCollecteSensor(
             "frequence": flow.get("frequence"),
             "periode": flow.get("periode"),
             "moment": flow.get("moment"),
+            "heure_collecte": flow.get("heure_collecte"),
+            "heure_sortie": flow.get("heure_sortie"),
             "adresse": (self.coordinator.data or {}).get("adresse"),
             "jours_avant": (upcoming[0] - today).days if upcoming else None,
             "prochaines_collectes": [d.isoformat() for d in upcoming],

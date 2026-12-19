@@ -4,28 +4,25 @@ Affiche les **prochaines collectes de déchets** selon votre adresse à
 Rueil-Malmaison (92), pour les 5 flux (ordures ménagères, emballages, verre,
 encombrants, déchets verts) collectés en porte-à-porte.
 
-Les données proviennent de l'[open data du Département des Hauts-de-Seine](https://opendata.hauts-de-seine.fr/).
-Vous saisissez votre adresse une seule fois à la configuration : l'intégration
-la géocode (Base Adresse Nationale), détermine dans quel secteur elle tombe pour
-chaque flux, puis calcule les prochaines dates.
+Les données proviennent d'une **source officielle de la ville**. Vous saisissez
+votre adresse une seule fois à la configuration : l'intégration la géocode (Base
+Adresse Nationale), la source détermine le secteur de collecte de ce point (un par
+flux), et l'intégration calcule les prochaines dates.
+
+> [!NOTE]
+> Depuis la **v0.3.0**, l'intégration s'appuie sur une **nouvelle source de
+> données** officielle, plus fiable et à jour que la précédente. L'ancienne source
+> avait cessé de publier certains flux (dont les ordures ménagères).
 
 ## Flux pris en charge
 
-| Flux | Jeu de données | Particularité gérée |
-|------|----------------|---------------------|
-| Déchets verts | `collecte-des-dechets-vegetaux` | saison mars → mi-décembre |
-| Ordures ménagères ⚠️ | `collecte-des-ordures-menageres` | plusieurs jours/semaine |
-| Emballages | `collecte-des-emballages` | hebdomadaire |
-| Encombrants | `encombrant` | semaine paire / impaire |
-| Verre | `collecte-du-verre` | semaine paire / impaire |
-
-> [!IMPORTANT]
-> **Ordures ménagères indisponibles (depuis octobre 2026).** Le fournisseur
-> (open data des Hauts-de-Seine) publie actuellement le jeu de données
-> `collecte-des-ordures-menageres` **vide** (0 enregistrement), tout en le
-> rafraîchissant chaque jour. Le capteur « Ordures ménagères » reste donc sans
-> valeur tant que la source ne republie pas de données. Les 4 autres flux
-> fonctionnent normalement.
+| Flux | Particularité gérée |
+|------|---------------------|
+| Déchets verts | saison mi-mars → mi-décembre |
+| Ordures ménagères | plusieurs jours par semaine |
+| Emballages | hebdomadaire |
+| Encombrants | semaine paire / impaire |
+| Verre | semaine paire / impaire |
 
 ## Ce que ça crée
 
@@ -33,7 +30,8 @@ Un appareil **« Rueil-Malmaison »** regroupant :
 
 - **5 capteurs** `sensor.rueil_malmaison_*` (un par flux), de type *date*, indiquant
   la prochaine collecte. Attributs : `jour`, `frequence`, `periode`, `moment`
-  (Matin/Soir), `jours_avant`, `prochaines_collectes` (6 prochaines dates).
+  (Matin/Soir), `heure_collecte`, `heure_sortie` (heure de sortie du bac),
+  `jours_avant`, `prochaines_collectes` (6 prochaines dates).
 - **1 calendrier** `calendar.rueil_malmaison_collectes` regroupant toutes les
   collectes à venir, tous flux confondus.
 
@@ -60,7 +58,10 @@ Copiez le dossier `custom_components/collecte_dechets/` dans le dossier
 ## Notes
 
 - Couvre uniquement Rueil-Malmaison.
-- Rafraîchissement toutes les 12 h ; aucune clé API requise.
-- « Moment = Soir » signifie collecte le soir même : sortez le bac dans l'après-midi.
+- Source : une source de données officielle de la ville ; aucune clé API requise.
+- Rafraîchissement toutes les 12 h, plus un recalcul automatique à minuit (bascule
+  des libellés « Aujourd'hui / Demain »).
+- Les attributs `heure_collecte` et `heure_sortie` indiquent l'heure de ramassage
+  et l'heure conseillée de sortie du bac (ex. « veille au soir à partir de 19h »).
 - Hors saison, le capteur des déchets verts pointe automatiquement vers la
   première collecte de l'année suivante.

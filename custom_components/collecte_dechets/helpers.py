@@ -1,8 +1,9 @@
-"""Fonctions utilitaires : géométrie et calcul des dates de collecte."""
+"""Fonctions utilitaires : calcul des dates et libellés de collecte."""
 
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, timedelta
 
 WEEKDAYS = {
@@ -80,65 +81,20 @@ def relative_label(day: "date | None", today: "date | None" = None) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Géométrie : point dans polygone (algorithme du lancer de rayon)
+# Moment de la journée déduit de l'heure de collecte
 # --------------------------------------------------------------------------- #
-def get_geometry(geo_shape: dict | None) -> dict:
-    """Extrait la géométrie GeoJSON, que geo_shape soit une Feature ou une géométrie."""
-    if not geo_shape:
-        return {}
-    if "geometry" in geo_shape:
-        return geo_shape.get("geometry") or {}
-    if geo_shape.get("type") in ("Polygon", "MultiPolygon"):
-        return geo_shape
-    return {}
-
-
-def _point_in_ring(lon: float, lat: float, ring: list) -> bool:
-    inside = False
-    n = len(ring)
-    if n < 3:
-        return False
-    j = n - 1
-    for i in range(n):
-        xi, yi = ring[i][0], ring[i][1]
-        xj, yj = ring[j][0], ring[j][1]
-        if ((yi > lat) != (yj > lat)) and (
-            lon < (xj - xi) * (lat - yi) / (yj - yi) + xi
-        ):
-            inside = not inside
-        j = i
-    return inside
-
-
-def _polygon_contains(lon: float, lat: float, rings: list) -> bool:
-    if not rings:
-        return False
-    if not _point_in_ring(lon, lat, rings[0]):
-        return False
-    # Un point situé dans un trou (anneau intérieur) est hors du polygone
-    for hole in rings[1:]:
-        if _point_in_ring(lon, lat, hole):
-            return False
-    return True
-
-
-def point_in_geometry(lon: float, lat: float, geometry: dict) -> bool:
-    """Teste si (lon, lat) est à l'intérieur d'une géométrie Polygon/MultiPolygon."""
-    if not geometry:
-        return False
-    gtype = geometry.get("type")
-    coords = geometry.get("coordinates")
-    if not coords:
-        return False
-    if gtype == "Polygon":
-        return _polygon_contains(lon, lat, coords)
-    if gtype == "MultiPolygon":
-        return any(_polygon_contains(lon, lat, poly) for poly in coords)
-    return False
+def moment_from_hcollecte(hcollecte: str | None) -> str | None:
+    """« à partir de 5h30 » → Matin ; « à partir de 18h » → Soir."""
+    if not hcollecte:
+        return None
+    m = re.search(r"(\d{1,2})\s*h", hcollecte.lower())
+    if not m:
+        return None
+    return "Matin" if int(m.group(1)) < 12 else "Soir"
 
 
 # --------------------------------------------------------------------------- #
-# Analyse de la période annuelle (« De début Mars à mi-Décembre »)
+# Analyse de la période annuelle (« De mi-mars à mi-décembre »)
 # --------------------------------------------------------------------------- #
 def parse_perioann(perioann: str | None):
     """Retourne (mois_début, mod_début, mois_fin, mod_fin) ou None (toute l'année)."""

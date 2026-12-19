@@ -52,23 +52,29 @@ class CollecteCalendar(CoordinatorEntity[DechetsVertsCoordinator], CalendarEntit
             model="Collecte des déchets",
         )
 
-    def _make_event(self, day, label: str, moment: str | None) -> CalendarEvent:
+    def _make_event(
+        self, day, label: str, flow: dict
+    ) -> CalendarEvent:
+        moment = flow.get("moment")
         slot = SLOTS.get((moment or "").strip().lower(), DEFAULT_SLOT)
         base = dt_util.start_of_local_day(day)
+        parts = [f"Collecte {label.lower()}"]
+        if flow.get("heure_collecte"):
+            parts.append(f"ramassage {flow['heure_collecte']}")
+        if flow.get("heure_sortie"):
+            parts.append(f"sortie du bac : {flow['heure_sortie']}")
         return CalendarEvent(
             start=base + timedelta(hours=slot[0]),
             end=base + timedelta(hours=slot[1]),
             summary=f"Collecte : {label}",
-            description=(
-                f"Collecte {label.lower()} le {moment.lower() if moment else 'matin'}."
-            ),
+            description=" · ".join(parts) + ".",
         )
 
     def _next_event_for(self, key: str, flow: dict) -> CalendarEvent | None:
         upcoming = flow.get("prochaines") or []
         if not upcoming:
             return None
-        return self._make_event(upcoming[0], FLOWS[key]["label"], flow.get("moment"))
+        return self._make_event(upcoming[0], FLOWS[key]["label"], flow)
 
     @property
     def event(self) -> CalendarEvent | None:
@@ -98,7 +104,6 @@ class CollecteCalendar(CoordinatorEntity[DechetsVertsCoordinator], CalendarEntit
                 end_date.date(),
             )
             label = FLOWS[key]["label"]
-            moment = flow.get("moment")
-            events.extend(self._make_event(day, label, moment) for day in days)
+            events.extend(self._make_event(day, label, flow) for day in days)
         events.sort(key=lambda ev: ev.start)
         return events

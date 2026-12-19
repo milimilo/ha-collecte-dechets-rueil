@@ -1,4 +1,4 @@
-"""Coordinateur : interroge les 5 flux de l'API et détermine le secteur."""
+"""Coordinateur : interroge le SIG de la mairie (une couche par flux)."""
 
 from __future__ import annotations
 
@@ -14,22 +14,15 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .const import (
-    CONF_ADDRESS,
-    CONF_LAT,
-    CONF_LON,
-    DATASET_URL,
-    DOMAIN,
-    FLOWS,
-)
-from .helpers import get_geometry, is_collection, next_dates, point_in_geometry
+from .const import ARCGIS_LAYER_URL, CONF_ADDRESS, CONF_LAT, CONF_LON, DOMAIN, FLOWS
+from .helpers import is_collection, moment_from_hcollecte, next_dates
 
 _LOGGER = logging.getLogger(__name__)
 SCAN_INTERVAL = timedelta(hours=12)
 
 
 class DechetsVertsCoordinator(DataUpdateCoordinator):
-    """Interroge l'API des Hauts-de-Seine et calcule les prochaines collectes."""
+    """Interroge le SIG de Rueil-Malmaison et calcule les prochaines collectes."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(
@@ -44,33 +37,36 @@ class DechetsVertsCoordinator(DataUpdateCoordinator):
         self.address: str = entry.data[CONF_ADDRESS]
 
     async def _fetch_flow(
-        self, session: aiohttp.ClientSession, key: str, dataset: str
+        self, session: aiohttp.ClientSession, key: str, layer: int
     ) -> dict:
-        """Récupère un flux et calcule ses prochaines collectes pour l'adresse."""
-        url = DATASET_URL.format(dataset=dataset)
+        """Interroge la couche d'un flux pour l'adresse (requête spatiale)."""
         params = {
-            "limit": 100,
-            "select": "jours,frequenc,perioann,periojou,geo_shape",
+            "geometry": f"{self.lon},{self.lat}",
+            "geometryType": "esriGeometryPoint",
+            "inSR": "4326",
+            "spatialRel": "esriSpatialRelIntersects",
+            "outFields": "jours,frequenc,perioann,periojou,hcollecte,hsortie",
+            "returnGeometry": "false",
+            "f": "json",
         }
         async with session.get(
-            url, params=params, timeout=aiohttp.ClientTimeout(total=30)
+            ARCGIS_LAYER_URL.format(layer=layer),
+            params=params,
+            timeout=aiohttp.ClientTimeout(total=30),
         ) as resp:
             resp.raise_for_status()
-            data = await resp.json()
+            data = await resp.json(content_type=None)
 
-        zone = None
-        for record in data.get("results", []):
-            geometry = get_geometry(record.get("geo_shape"))
-            if point_in_geometry(self.lon, self.lat, geometry):
-                zone = record
-                break
-
-        if zone is None:
+        features = data.get("features") or []
+        if not features:
+            # Adresse hors de tout secteur pour ce flux.
             return {"available": True, "collecte": False, "prochaines": []}
 
-        jours = zone.get("jours")
-        frequence = zone.get("frequenc")
-        periode = zone.get("perioann")
+        attrs = features[0].get("attributes", {})
+        jours = attrs.get("jours")
+        frequence = attrs.get("frequenc")
+        periode = attrs.get("perioann")
+        heure_collecte = attrs.get("hcollecte")
         collecte = is_collection(jours)
         today = dt_util.now().date()
         upcoming = (
@@ -82,7 +78,9 @@ class DechetsVertsCoordinator(DataUpdateCoordinator):
             "jours": jours,
             "frequence": frequence,
             "periode": periode,
-            "moment": zone.get("periojou"),
+            "moment": attrs.get("periojou") or moment_from_hcollecte(heure_collecte),
+            "heure_collecte": heure_collecte,
+            "heure_sortie": attrs.get("hsortie"),
             "prochaines": upcoming,
         }
 
@@ -90,7 +88,7 @@ class DechetsVertsCoordinator(DataUpdateCoordinator):
         session = async_get_clientsession(self.hass)
         results = await asyncio.gather(
             *(
-                self._fetch_flow(session, key, cfg["dataset"])
+                self._fetch_flow(session, key, cfg["layer"])
                 for key, cfg in FLOWS.items()
             ),
             return_exceptions=True,
@@ -102,13 +100,17 @@ class DechetsVertsCoordinator(DataUpdateCoordinator):
         for key, result in zip(FLOWS, results):
             if isinstance(result, Exception):
                 failures += 1
-                _LOGGER.warning("Flux %s indisponible : %s", key, result)
+                # On journalise seulement le type d'erreur : le message aiohttp
+                # peut contenir l'URL avec les coordonnées du domicile.
+                _LOGGER.warning(
+                    "Flux %s indisponible : %s", key, type(result).__name__
+                )
                 # Conserve la dernière valeur connue si elle existe
                 flows[key] = previous.get(key, {"available": False, "prochaines": []})
             else:
                 flows[key] = result
 
         if failures == len(FLOWS):
-            raise UpdateFailed("Aucun flux joignable sur l'API des Hauts-de-Seine")
+            raise UpdateFailed("SIG de Rueil-Malmaison injoignable")
 
         return {"adresse": self.address, "flows": flows}
